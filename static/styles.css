@@ -1,0 +1,90 @@
+:root{
+  --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340;
+  --txt:#e6edf3; --dim:#8b97a6; --accent:#4aa3ff; --good:#2ecc71;
+  --warn:#e67e22; --bad:#e74c3c; --hi:#f1c40f;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  display:flex;flex-direction:column;height:100vh;
+  font:14px/1.4 system-ui,Segoe UI,Roboto,sans-serif;
+  color:var(--txt);background:var(--bg);
+}
+
+/* top bar */
+#topbar{display:flex;align-items:center;justify-content:space-between;
+  padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+.brand{font-size:16px;font-weight:600;display:flex;align-items:center;gap:8px}
+.brand small{color:var(--dim);font-weight:400;font-size:12px}
+.stats{display:flex;align-items:center;gap:14px;color:var(--dim);font-size:12px}
+.stat b{color:var(--txt);font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--dim);transition:background .3s}
+.dot.ok{background:var(--good)} .dot.err{background:var(--bad)} .dot.stale{background:var(--warn)}
+
+/* layout */
+main{flex:1;display:flex;min-height:0}
+#map{flex:1;min-width:0;height:100%;background:#0b0e12}
+#sidebar{width:340px;flex-shrink:0;display:flex;flex-direction:column;
+  background:var(--panel);border-left:1px solid var(--line);min-height:0}
+
+.panel{display:flex;flex-direction:column;border-bottom:1px solid var(--line);min-height:0}
+#aircraft-panel{flex:1;min-height:120px}
+.panel-head{display:flex;align-items:baseline;justify-content:space-between;
+  padding:10px 12px 6px}
+.panel-head h2{margin:0;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim)}
+.panel-head h2 small{text-transform:none;letter-spacing:0;color:var(--dim);font-weight:400}
+.hint{font-size:11px;color:var(--dim)}
+
+/* aircraft table */
+.table-wrap{overflow-y:auto;flex:1}
+#ac-table{width:100%;border-collapse:collapse;font-size:12px}
+#ac-table thead th{position:sticky;top:0;background:var(--panel2);color:var(--dim);
+  text-align:left;padding:6px 10px;font-weight:600;border-bottom:1px solid var(--line)}
+#ac-table td{padding:5px 10px;border-bottom:1px solid #1f2630;white-space:nowrap}
+#ac-table tbody tr{cursor:pointer}
+#ac-table tbody tr:hover{background:var(--panel2)}
+#ac-table tbody tr.selected{background:#21405f}
+.alt-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
+
+/* comms */
+#comms-panel{padding-bottom:10px}
+.now{margin:0 12px 8px;padding:8px 10px;border-radius:6px;font-weight:600;text-align:center}
+.now.idle{background:var(--panel2);color:var(--dim)}
+.now.live{background:#123b1f;color:var(--good);box-shadow:0 0 0 1px #1d5a30 inset}
+.comms-error{margin:0 12px 8px;padding:7px 10px;border-radius:6px;background:#3a1414;
+  color:#ffb3a8;font-size:12px;border:1px solid #5a1d1d}
+
+#presets{padding:0 12px;max-height:168px;overflow-y:auto}
+.preset-group{margin-bottom:8px}
+.preset-group .grp-name{font-size:11px;color:var(--dim);margin:4px 0 4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+  border-radius:14px;padding:4px 9px;font-size:11px;cursor:pointer}
+.chip:hover{border-color:var(--accent)}
+.chip.active{background:var(--accent);border-color:var(--accent);color:#04121f;font-weight:600}
+.chip b{font-weight:600}
+.chip span{color:var(--dim);margin-left:4px}
+.chip.active span{color:#04121f}
+
+.manual{display:flex;align-items:flex-end;gap:8px;padding:10px 12px 4px;flex-wrap:wrap}
+.manual label{font-size:11px;color:var(--dim);display:flex;flex-direction:column;gap:3px}
+.manual input{width:96px;background:var(--panel2);border:1px solid var(--line);
+  color:var(--txt);border-radius:5px;padding:5px 7px;font-size:13px}
+button{cursor:pointer;border:none;border-radius:6px;padding:7px 12px;font-size:13px;font-weight:600}
+button.primary{background:var(--accent);color:#04121f}
+button.danger{background:#2c333d;color:#ff9a8c;border:1px solid #4a2722}
+button:disabled{opacity:.45;cursor:default}
+
+.slider{padding:6px 12px}
+.slider label{font-size:11px;color:var(--dim);display:flex;justify-content:space-between}
+.slider input[type=range]{width:100%;accent-color:var(--accent)}
+.note{color:var(--dim);font-size:11px;margin:8px 12px 0}
+
+/* bottom bar */
+#bottombar{display:flex;justify-content:space-between;padding:5px 14px;
+  background:var(--panel);border-top:1px solid var(--line);color:var(--dim);font-size:11px}
+
+/* plane markers */
+.plane{transition:transform .4s linear;transform-origin:center;will-change:transform}
+.leaflet-popup-content{font-size:12px}
+.airport-ref{font-size:11px;color:#fff}
