@@ -1,25 +1,24 @@
 """Plane Comms Tracker — FastAPI backend.
 
-Serves the single-page GUI and three groups of endpoints:
-  GET  /api/config            -> map center, radius, airport markers, presets
-  GET  /api/aircraft          -> cached live ADS-B feed (internet, no HackRF)
-  POST /api/comms/listen      -> tune HackRF to an airband AM channel
-  POST /api/comms/stop        -> stop the radio
-  GET  /api/comms/status      -> now-playing / volume / squelch / error
-  POST /api/comms/set         -> live volume + squelch
+Serves the single-page GUI and two groups of endpoints:
+  GET  /api/config              -> map center, radius, airport markers, feeds
+  GET  /api/aircraft            -> cached live ADS-B feed (internet, no HackRF)
+  GET  /api/comms/feeds         -> LiveATC feed list, grouped by airport
+  GET  /api/comms/stream/{mount}-> proxied same-origin MP3 of one LiveATC feed
+
+ATC voice is pulled from LiveATC.net (the local HackRF can't hear airband here),
+proxied through the backend because LiveATC 403s cross-origin browser requests.
 
 Run:  uvicorn app.main:app --host 127.0.0.1 --port 8000
 """
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
 
-from . import adsb, config
-from .radio import radio
+from . import adsb, config, liveatc
 
 _STATIC = Path(__file__).resolve().parent.parent / "static"
 
@@ -27,8 +26,8 @@ _STATIC = Path(__file__).resolve().parent.parent / "static"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     yield
-    radio.stop()
     await adsb.aclose()
+    await liveatc.aclose()
 
 
 app = FastAPI(title="Plane Comms Tracker", lifespan=lifespan)
@@ -49,8 +48,7 @@ async def get_config():
             {"icao": i, "name": n, "lat": la, "lon": lo}
             for (i, n, la, lo) in config.AIRPORTS
         ],
-        "presets": config.PRESETS,
-        "airband": {"min": config.AIRBAND_MIN_MHZ, "max": config.AIRBAND_MAX_MHZ},
+        "feeds": config.LIVEATC_FEEDS,
     }
 
 
@@ -59,34 +57,34 @@ async def get_aircraft():
     return await adsb.get_aircraft()
 
 
-class ListenReq(BaseModel):
-    freq: float           # MHz
-    label: str = ""
-
-
-class AudioReq(BaseModel):
-    volume: int | None = None
-    squelch: int | None = None
-
-
-@app.post("/api/comms/listen")
-async def comms_listen(req: ListenReq):
-    return radio.listen(req.freq, req.label)
-
-
-@app.post("/api/comms/stop")
-async def comms_stop():
-    return radio.stop()
+@app.get("/api/comms/feeds")
+async def get_feeds():
+    return {"feeds": config.LIVEATC_FEEDS}
 
 
 @app.get("/api/comms/status")
-async def comms_status():
-    return radio.status()
+async def get_status():
+    """Live up/down status per feed mount (cached) so the UI can flag dead feeds."""
+    return {"status": await liveatc.statuses()}
 
 
-@app.post("/api/comms/set")
-async def comms_set(req: AudioReq):
-    return radio.set_audio(volume=req.volume, squelch=req.squelch)
+@app.get("/api/comms/stream/{mount}")
+async def comms_stream(mount: str):
+    if mount not in config.ALLOWED_MOUNTS:
+        raise HTTPException(status_code=404, detail="unknown feed")
+    # Connect + check status BEFORE returning a 200 body. A feed whose volunteer
+    # receiver is offline answers 404 Not Available; surface that as a clean 503
+    # so the browser shows "feed offline" instead of a broken stream.
+    try:
+        resp = await liveatc.open(mount)
+    except Exception as e:  # noqa: BLE001 - offline feed / network error -> 503
+        raise HTTPException(status_code=503, detail="feed offline or unavailable") from e
+    # no-store: it's a live stream, never cache; body() owns the upstream conn.
+    return StreamingResponse(
+        liveatc.body(resp),
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 # static assets (app.js, styles.css) at /static/*

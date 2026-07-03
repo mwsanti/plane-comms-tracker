@@ -7,7 +7,6 @@ let CENTER = [39.4175, -77.3744];
 const markers = {};        // hex -> L.marker
 let selectedHex = null;
 let inFlight = false;
-let activeFreq = null;     // MHz currently listening (for chip highlight)
 
 // ---------- helpers ----------
 const $ = (id) => document.getElementById(id);
@@ -152,71 +151,110 @@ function setConn(state){
   d.className = 'dot' + (state==='ok'?' ok':state==='stale'?' stale':' err');
 }
 
-// ---------- comms ----------
+// ---------- comms (LiveATC online audio) ----------
+// LiveATC feeds are named receiver bundles, not per-MHz channels. Clicking a
+// feed points the <audio> element at the same-origin proxy /api/comms/stream/<mount>.
+let activeMount = null;     // mount currently playing (for chip highlight)
+let activeLabel = '';       // its label (for status/error messages)
+const audio = () => $('atc-audio');
+
 function buildPresets(){
   const wrap = $('presets');
-  wrap.innerHTML = (CFG.presets || []).map(g => `
+  wrap.innerHTML = (CFG.feeds || []).map(g => `
     <div class="preset-group">
-      <div class="grp-name">${g.airport}</div>
+      <div class="grp-name">${esc(g.airport)}</div>
       <div class="chips">
-        ${g.channels.map(c => `
-          <button class="chip" data-freq="${c.mhz}" data-label="${g.airport.split(' ')[0]} ${c.label}">
-            <b>${c.mhz.toFixed(3)}</b><span>${c.label}</span>
+        ${g.feeds.map(f => `
+          <button class="chip" data-mount="${esc(f.mount)}" data-label="${esc(f.label)}">
+            <i class="feed-dot"></i><span>${esc(f.label)}</span>
           </button>`).join('')}
       </div>
     </div>`).join('');
   wrap.querySelectorAll('.chip').forEach(b =>
-    b.addEventListener('click', () => listen(+b.dataset.freq, b.dataset.label)));
+    b.addEventListener('click', () => listen(b.dataset.mount, b.dataset.label)));
 }
 
-async function listen(freq, label){
-  $('manual-freq').value = freq.toFixed(3);
-  const s = await postJSON('/api/comms/listen', { freq, label });
-  applyCommsStatus(s);
-}
-async function stopComms(){
-  applyCommsStatus(await postJSON('/api/comms/stop', {}));
-}
-async function setAudio(){
-  applyCommsStatus(await postJSON('/api/comms/set',
-    { volume:+$('vol').value, squelch:+$('sq').value }));
-}
-async function pollComms(){
-  try{ applyCommsStatus(await (await fetch('/api/comms/status')).json()); }catch(e){}
+function listen(mount, label){
+  const a = audio();
+  activeMount = mount;
+  activeLabel = label;
+  // cache-bust so re-clicking a feed forces a fresh connection
+  a.src = `/api/comms/stream/${encodeURIComponent(mount)}?t=${Date.now()}`;
+  a.volume = (+$('vol').value) / 100;
+  setCommsError(null);
+  a.play().catch(err => {
+    // NotAllowedError = browser autoplay policy (needs a user gesture); the click
+    // itself is a gesture, so this is rare. Anything else here is a load failure
+    // (offline feed → our 503), which the 'error' event also reports.
+    if(err && err.name === 'NotAllowedError')
+      setCommsError('Click the feed again to allow audio.');
+  });
+  setNowPlaying(label, 'loading');
 }
 
-function applyCommsStatus(s){
-  if(!s) return;
-  activeFreq = s.listening ? s.freq : null;
+function stopComms(){
+  const a = audio();
+  a.pause();
+  a.removeAttribute('src');
+  a.load();
+  activeMount = null;
+  setNowPlaying(null);
+}
+
+function setVolume(){
+  audio().volume = (+$('vol').value) / 100;
+  $('vol-val').textContent = $('vol').value;
+}
+
+function setCommsError(msg){
+  const err = $('comms-error');
+  if(msg){ err.hidden = false; err.textContent = msg; }
+  else { err.hidden = true; }
+}
+
+function setNowPlaying(label, state){
   const np = $('now-playing');
-  if(s.listening){
+  const foot = $('comms-foot');
+  if(label){
     np.className = 'now live';
-    np.textContent = `▶ ${s.freq.toFixed(3)} MHz · ${s.label || 'manual'}`;
-    $('hackrf-status').textContent = `HackRF: RX ${s.freq.toFixed(3)} MHz`;
+    np.textContent = (state === 'loading' ? '… ' : '▶ ') + label;
+    foot.textContent = 'ATC: ' + label + ' · LiveATC.net';
   } else {
     np.className = 'now idle';
     np.textContent = 'Idle';
-    $('hackrf-status').textContent = 'HackRF: idle';
+    foot.textContent = 'ATC: idle · LiveATC.net';
   }
-  const err = $('comms-error');
-  if(s.error){ err.hidden = false; err.textContent = s.error; }
-  else { err.hidden = true; }
-
-  // reflect slider state without clobbering a drag in progress
-  if(document.activeElement !== $('vol')) $('vol').value = s.volume;
-  if(document.activeElement !== $('sq'))  $('sq').value = s.squelch;
-  $('vol-val').textContent = $('vol').value;
-  $('sq-val').textContent = $('sq').value;
-
-  // highlight matching preset chip
+  // highlight active feed chip
   document.querySelectorAll('.chip').forEach(c =>
-    c.classList.toggle('active', activeFreq != null && Math.abs(+c.dataset.freq - activeFreq) < 0.0005));
+    c.classList.toggle('active', activeMount != null && c.dataset.mount === activeMount));
 }
 
-async function postJSON(url, body){
-  const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify(body) });
-  return r.json();
+async function pollFeedStatus(){
+  try{
+    const j = await (await fetch('/api/comms/status')).json();
+    const st = j.status || {};
+    document.querySelectorAll('.chip').forEach(c => {
+      const up = st[c.dataset.mount];
+      c.classList.toggle('feed-up', up === true);
+      c.classList.toggle('feed-down', up === false);
+      c.title = up === false ? 'feeder offline right now' : (up === true ? 'live' : '');
+    });
+  }catch(e){}
+}
+
+function wireAudio(){
+  const a = audio();
+  a.addEventListener('playing', () => {
+    const lbl = document.querySelector('.chip.active span');
+    setNowPlaying(lbl ? lbl.textContent : 'live', 'playing');
+  });
+  a.addEventListener('error', () => {
+    if(!activeMount) return;
+    const lbl = activeLabel;
+    activeMount = null;
+    setCommsError(`“${lbl}” is offline right now — LiveATC feeders go up/down by time of day. Try another feed (KDCA Reagan feeds are usually up).`);
+    setNowPlaying(null);
+  });
 }
 
 // ---------- wire up ----------
@@ -227,22 +265,15 @@ async function boot(){
   $('region').textContent = (CFG.airports && CFG.airports[0]) ? CFG.airports[0].name : '';
   initMap();
   buildPresets();
+  wireAudio();
 
-  $('btn-listen').addEventListener('click', () =>
-    listen(+$('manual-freq').value, 'manual'));
   $('btn-stop').addEventListener('click', stopComms);
-
-  const onVol = () => { $('vol-val').textContent = $('vol').value; };
-  const onSq  = () => { $('sq-val').textContent = $('sq').value; };
-  $('vol').addEventListener('input', onVol);
-  $('sq').addEventListener('input', onSq);
-  $('vol').addEventListener('input', debounce(setAudio, 180));
-  $('sq').addEventListener('input', debounce(setAudio, 180));
+  $('vol').addEventListener('input', setVolume);
 
   document.addEventListener('visibilitychange', () => { if(!document.hidden) refresh(); });
 
   refresh(); setInterval(refresh, 5000);
-  pollComms(); setInterval(pollComms, 3000);
+  pollFeedStatus(); setInterval(pollFeedStatus, 45000);
 }
 
 boot();

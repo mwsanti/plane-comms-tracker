@@ -1,19 +1,16 @@
 # Plane Comms Tracker
 
 A local web app that **tracks aircraft** on a live map *and* lets you **listen to
-airband ATC voice** through the HackRF — in one screen.
+ATC voice** — in one screen. Everything comes from the internet; no SDR required.
 
-- **Planes** come from the internet (free, keyless ADS-B: airplanes.live, with
-  adsb.fi fallback). No HackRF needed for plane positions.
-- **Comms** come from the **HackRF One** tuned to airband AM (108–137 MHz),
-  demodulated in Python and played on your PC speakers.
+- **Planes** come from free, keyless ADS-B (airplanes.live, with adsb.fi fallback).
+- **Comms** stream from **LiveATC.net** volunteer receivers, proxied through the
+  backend so the browser can play them. (The local HackRF can't hear airband at
+  this location — see *Why LiveATC* below.)
 
-This split is deliberate: one HackRF has one tuner and can't sit on 1090 MHz
-(ADS-B) and a VHF voice channel at the same time — so the internet feeds the
-planes and the radio is dedicated to the audio.
-
-Centered on **Frederick, MD (KFDK)** with presets for KFDK, Dulles, BWI, and
-Reagan. Edit `app/config.py` to change location, radius, and frequency presets.
+Centered on **Frederick, MD (KFDK)** with feeds for Frederick, Hagerstown,
+Dulles, Reagan, and BWI. Edit `app/config.py` to change location/radius and the
+LiveATC feed list.
 
 ## Run
 
@@ -32,55 +29,59 @@ then open <http://127.0.0.1:8000>.
 ## Using it
 
 - **Map / table** update every 5 s. Click a plane or a table row to locate it;
-  rows are sorted by distance from KFDK. Marker color = altitude band.
-- **Comms panel:** click a frequency preset (or type a manual MHz) and hit
-  **Listen**. Adjust **Volume** and **Squelch** live. **Stop** releases the radio.
-- Marker/row colors: red < 5k ft, orange < 18k, yellow < 30k, green ≥ 30k, grey = on ground.
+  rows are sorted by distance from KFDK. Marker color = altitude band
+  (red < 5k ft, orange < 18k, yellow < 30k, green ≥ 30k, grey = on ground).
+- **Comms panel:** click a LiveATC feed to start listening. The browser plays the
+  stream; adjust **Volume**, hit **Stop** to end. Feeds are *named receiver
+  bundles* (a feed may carry several frequencies), not per-MHz tuning.
 
-## HackRF notes
+## Why LiveATC instead of the HackRF
 
-- **Only one program can own the HackRF.** Close **SDR++** and **SDRTrunk**
-  before clicking Listen, or you'll get an open/stream error in the comms panel.
-- Sample rate is locked at the HackRF minimum **2 Msps** because `hackrf_info`
-  warned of multiple devices on the USB bus. If you hear periodic clicks/dropouts,
-  move the HackRF to its own USB port/hub and use a good cable.
-- Tuning uses a **250 kHz LO offset** to keep the HackRF DC spike out of the audio.
-- **Keep the RF amp OFF** (`RF_AMP = 0`). The HackRF has no preselector; the strong
-  FM-broadcast band overloads the front end and clips the 8-bit ADC if the amp is on.
+Tested 2026-06-20 at Frederick MD: this HackRF + antenna is **too weak across VHF**
+to hear airband — NOAA Weather Radio (162.55, a strong continuous signal) measured
+only ~14 dB SNR (a healthy antenna gives 30–50); continuous airband (AWOS/ATIS) was
+~0 dB, buried in noise. The demod chain was correct — the bottleneck was antenna +
+placement. Rather than wait on a hardware upgrade (better whip + FM band-stop
+filter), ATC voice now streams from LiveATC.net, which sidesteps reception entirely.
 
-## Reception reality (read if you get only static)
+The HackRF demod engine was removed (`app/radio.py`, sounddevice/numpy/scipy). The
+old reception-analysis scripts in `diagnostics/` remain for reference if you ever
+revive a local-RX path; they need numpy/scipy installed separately.
 
-Tested 2026-06-20 at Frederick MD: this HackRF + antenna is **weak across VHF** —
-NOAA Weather Radio (162.55, a very strong continuous signal) measured only ~14 dB
-SNR (a healthy antenna gives 30–50). Continuous airband (AWOS/ATIS) was ~0 dB =
-buried in noise. The demod chain is correct (it locks carriers exactly where
-expected); the bottleneck is **antenna + placement**. To actually hear airband:
+## How the LiveATC proxy works
 
-1. **Better antenna** — a ~58 cm telescopic whip (¼-wave for ~125 MHz) or a
-   dedicated airband antenna. The stock stub is too small.
-2. **Placement** — VHF airband is line-of-sight; near a window or outdoors helps a lot.
-3. **FM band-stop filter** (~$10–30) — biggest single upgrade; stops the overload so
-   you can run more gain.
-4. Default **Squelch is 0** (monitor mode) since reception is marginal — you hear
-   hiss, then voice when a strong transmission comes through.
+LiveATC returns **HTTP 403** to cross-origin / no-User-Agent requests, so a browser
+can't point `<audio>` straight at a feed. The backend proxies it:
 
-Re-check reception after any antenna change with the scripts in `diagnostics/`:
-`carrier_check.py` (channel SNR), `sweep_top.py` (strongest channels),
-`analyze2.py` (is a capture real voice or static), `demod_wav.py` (capture → WAV).
+1. `app/liveatc.py` `resolve(mount)` fetches `https://www.liveatc.net/play/<mount>.pls`
+   with a browser User-Agent + Referer and parses the `File1=` stream URL (LiveATC
+   rotates which node serves a mount, so it resolves on every listen).
+2. `stream(mount)` opens that URL and yields `audio/mpeg` chunks.
+3. `/api/comms/stream/{mount}` serves it same-origin. Only mounts in
+   `config.ALLOWED_MOUNTS` are honored, so the proxy can't fetch arbitrary URLs.
+
+Feed mounts were verified live on 2026-07-03. LiveATC **renames mounts** when
+feeders are rebuilt (2026-07: KIAD went from `kiad`/`kiad3`/… to granular
+`kiad1_*`, KBWI to `kbwi_es_*`), so if a feed goes permanently dark, check
+`https://www.liveatc.net/search/?icao=<icao>` in a browser (it 403s scripted
+fetches) for the current mount names and update `LIVEATC_FEEDS` in
+`app/config.py`. The GUI also polls `/api/comms/status` and grays out feeds
+whose volunteer receiver is offline right now.
 
 ## Files
 
 ```
-app/config.py   location, ADS-B radius, airband frequency presets   <- edit this
-app/adsb.py     cached, keyless internet aircraft feed (+ fallback)
-app/radio.py    HackRF airband AM demod engine (DSP + sounddevice)
-app/main.py     FastAPI: serves the page + /api/* endpoints
-static/         single-page GUI (Leaflet map, table, comms panel)
-diagnostics/    SDR reception test scripts (capture/analyze IQ)
+app/config.py    location, ADS-B radius, LiveATC feed list   <- edit this
+app/adsb.py      cached, keyless internet aircraft feed (+ fallback)
+app/liveatc.py   LiveATC .pls resolver + MP3 stream proxy
+app/main.py      FastAPI: serves the page + /api/* endpoints
+static/          single-page GUI (Leaflet map, table, comms panel)
+diagnostics/     legacy HackRF reception test scripts (need numpy/scipy)
 ```
 
 ## Legal / etiquette
 
-Receive-only. Listening to airband/ATC is legal in the US. The ADS-B feeds are
-free for personal, non-commercial use at ~1 request/second (the backend caches to
-stay under that). Don't redistribute the data commercially.
+Receive-only. Listening to airband/ATC is legal in the US. ADS-B feeds are free for
+personal, non-commercial use at ~1 request/second (the backend caches to stay under
+that). LiveATC audio is for personal use — don't redistribute it. Don't use any of
+this data commercially.

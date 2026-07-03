@@ -40,7 +40,7 @@
 
       <section class="panel" id="comms-panel">
         <div class="panel-head">
-          <h2>Comms <small>HackRF airband</small></h2>
+          <h2>Comms <small>LiveATC.net</small></h2>
         </div>
 
         <div id="now-playing" class="now idle">Idle</div>
@@ -49,30 +49,25 @@
         <div id="presets"></div>
 
         <div class="manual">
-          <label>Manual MHz
-            <input type="number" id="manual-freq" min="108" max="137" step="0.025" value="132.400" />
-          </label>
-          <button id="btn-listen" class="primary">▶ Listen</button>
           <button id="btn-stop" class="danger">■ Stop</button>
         </div>
 
         <div class="slider">
-          <label>Volume <span id="vol-val">70</span></label>
-          <input type="range" id="vol" min="0" max="100" value="70" />
-        </div>
-        <div class="slider">
-          <label>Squelch <span id="sq-val">25</span></label>
-          <input type="range" id="sq" min="0" max="100" value="25" />
+          <label>Volume <span id="vol-val">80</span></label>
+          <input type="range" id="vol" min="0" max="100" value="80" />
         </div>
 
-        <p class="note">Only one app can use the HackRF. Close SDR++/SDRTrunk first.</p>
+        <audio id="atc-audio" preload="none"></audio>
+
+        <p class="note">ATC voice streamed from LiveATC.net volunteer receivers.
+        Feeds are receiver bundles (may carry several frequencies), not per-MHz tuning.</p>
       </section>
     </aside>
   </main>
 
   <footer id="bottombar">
     <span>Map © OpenStreetMap · Aircraft via airplanes.live / adsb.fi (no key)</span>
-    <span id="hackrf-status">HackRF: idle</span>
+    <span id="comms-foot">ATC: idle · LiveATC.net</span>
   </footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"

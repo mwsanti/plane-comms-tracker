@@ -65,6 +65,13 @@ main{flex:1;display:flex;min-height:0}
 .chip b{font-weight:600}
 .chip span{color:var(--dim);margin-left:4px}
 .chip.active span{color:#04121f}
+/* live/down status dot, fed by /api/comms/status */
+.feed-dot{display:inline-block;width:7px;height:7px;border-radius:50%;
+  background:#555;vertical-align:middle}
+.chip.feed-up .feed-dot{background:#2ecc71;box-shadow:0 0 4px #2ecc71}
+.chip.feed-down .feed-dot{background:#e74c3c}
+.chip.feed-down{opacity:.5}
+.chip.active .feed-dot{background:#04121f;box-shadow:none}
 
 .manual{display:flex;align-items:flex-end;gap:8px;padding:10px 12px 4px;flex-wrap:wrap}
 .manual label{font-size:11px;color:var(--dim);display:flex;flex-direction:column;gap:3px}
